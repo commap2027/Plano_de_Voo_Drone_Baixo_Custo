@@ -342,7 +342,7 @@ button{cursor:pointer}
           <div class="title" id="dashTitle">Projetos, Planos de Voo e AROs</div>
           <div class="sub" id="dashSub">Visualize planos de voo da comunidade, baixe arquivos KMZ para o RC e gerencie missões de aerolevantamento.</div>
         </div>
-        <button class="btn primary" onclick="newProject()"><i class="fa-solid fa-plus"></i> Novo projeto</button>
+        <div class="guideBar"><button type="button" class="btn small" onclick="openAroGuide()"><i class="fa-solid fa-circle-question"></i> Como preencher a ARO</button><button type="button" class="btn small" onclick="openFlightGuide()"><i class="fa-solid fa-circle-info"></i> Waypoints ou Waylines? Entenda melhor</button><button class="btn primary" onclick="newProject()"><i class="fa-solid fa-plus"></i> Novo projeto</button></div>
       </div>
       <div class="summaryGrid">
         <div class="summary"><div class="k">Projetos Visíveis</div><div class="v" id="sProj">0</div><div class="s">na plataforma</div></div>
@@ -379,7 +379,7 @@ button{cursor:pointer}
         <div class="wTitle" id="wTitle">Novo projeto</div>
         <div class="wSub">Preencha as etapas do planejamento e a Avaliação de Risco Operacional (ARO).</div>
       </div>
-      <button class="btn small" onclick="cancelWizard()">Cancelar</button>
+      <div class="guideBar"><button type="button" class="btn small" onclick="openAroGuide()"><i class="fa-solid fa-circle-question"></i> Como preencher a ARO</button><button class="btn small" onclick="cancelWizard()">Cancelar</button></div>
     </div>
     <div id="steps" class="steps"></div>
   </div>
@@ -391,6 +391,71 @@ button{cursor:pointer}
 </div>
 
 <div id="toast" class="toast"></div>
+
+<style>
+.guideBar{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.guide{width:min(620px,94vw);max-height:90vh;border:1px solid var(--line);border-radius:14px;padding:20px;color:var(--txt);background:var(--card)}
+.guide::backdrop{background:rgba(10,25,45,.55)}
+.guide h2{font-size:18px;margin:0 0 8px}.guide p,.guide li{font-size:13px;line-height:1.55}
+.guide svg{width:100%;background:var(--soft);border-radius:10px}
+.guide input{width:100%;box-sizing:border-box;padding:10px;border:1px solid var(--line);border-radius:8px;margin:6px 0}
+.guide a.btn{text-decoration:none;display:inline-block}
+</style>
+<dialog id="aroDlg" class="guide" aria-labelledby="aroTitle">
+  <h2 id="aroTitle">Como preencher a ARO</h2>
+  <p id="aroText"></p>
+  <div id="aroAdmin" hidden>
+    <label for="aroUrl"><b>Link do guia (administrador)</b></label>
+    <input id="aroUrl" type="url" placeholder="https://...">
+    <button type="button" class="btn small primary" onclick="saveAroLink()">Salvar link</button>
+  </div>
+  <p id="aroMsg" role="status"></p>
+  <div class="guideBar"><a id="aroOpen" class="btn primary" target="_blank" rel="noopener">Abrir guia de preenchimento</a><button type="button" class="btn" onclick="$('aroDlg').close()">Fechar</button></div>
+</dialog>
+<dialog id="flightDlg" class="guide" aria-labelledby="fgTitle">
+  <h2 id="fgTitle">Waypoints ou Waylines: o que muda no seu controle</h2>
+  <div class="guideBar" role="group" aria-label="Comparar modos">
+    <button type="button" id="fgWp" class="btn small" onclick="flightTab('wp')">Waypoints</button>
+    <button type="button" id="fgWl" class="btn small" onclick="flightTab('wl')">Waylines</button>
+  </div>
+  <p><svg id="fgSvg" viewBox="0 0 400 150" role="img"></svg></p>
+  <div id="fgText" aria-live="polite"></div>
+  <div class="guideBar"><a class="btn primary" target="_blank" rel="noopener" href="https://sites.google.com/view/commap-edu/trilhas-formativas/trilha-levantamento-aerofotogram%C3%A9trico-com-drone">Saiba mais na trilha ComMap-Edu</a><button type="button" class="btn" onclick="$('flightDlg').close()">Fechar</button></div>
+</dialog>
+<script>
+let fgCounts=[];
+function showAroLink(url){
+  const a=$('aroOpen'); a.hidden=!url; if(url)a.href=url; else a.removeAttribute('href');
+  $('aroUrl').value=url;
+  $('aroText').textContent=url?'Consulte o passo a passo antes de preencher a Avaliação de Risco Operacional. O guia abre em nova aba, sem perder o seu preenchimento.':'O guia de preenchimento ainda não foi publicado pelo administrador.';
+}
+async function openAroGuide(){
+  $('aroAdmin').hidden=!isAdmin(); $('aroMsg').textContent=''; showAroLink(''); $('aroText').textContent='Carregando…'; $('aroDlg').showModal();
+  try{ showAroLink((await api('/api/settings/aro-guide')).url||''); }
+  catch(e){ $('aroText').textContent=''; $('aroMsg').textContent='Não foi possível carregar o link: '+e.message; }
+}
+async function saveAroLink(){
+  try{
+    const d=await api('/api/settings/aro-guide',{method:'PUT',body:JSON.stringify({url:$('aroUrl').value.trim()})});
+    showAroLink(d.url); $('aroMsg').textContent=d.url?'Link salvo. Já está disponível para todos os usuários.':'Link removido.';
+  }catch(e){ $('aroMsg').textContent='O link não foi salvo: '+e.message; }
+}
+function openFlightGuide(wp,wl){ fgCounts=[wp,wl]; flightTab('wp'); $('flightDlg').showModal(); }
+function flightTab(mode){
+  const wp=mode==='wp'; let s='';
+  [30,75,120].forEach((y,r)=>{
+    s+=`<path d="M30 ${y}H370${r<2?`V${y+45}`:''}" fill="none" stroke="#1769e0" stroke-width="2"/>`;
+    (wp?Array.from({length:12},(_,i)=>30+i*340/11):[30,370]).forEach(x=>s+=`<circle cx="${x}" cy="${y}" r="4" fill="${wp?'#dc2626':'#188754'}"/><text x="${x}" y="${y-8}" font-size="8" text-anchor="middle" fill="currentColor">WP</text>`);
+  });
+  $('fgSvg').innerHTML=s; $('fgSvg').setAttribute('aria-label',wp?'Rota com muitos rótulos, um em cada ponto':'Rota com rótulos apenas nas pontas das linhas');
+  $('fgWp').className='btn small'+(wp?' primary':''); $('fgWl').className='btn small'+(wp?'':' primary');
+  const n=fgCounts[wp?0:1];
+  $('fgText').innerHTML=(n!==undefined?`<p><b>Nesta missão: ${n} pontos rotulados neste modo.</b></p>`:'')+(wp
+  ?'<p><b>Um ponto e um rótulo a cada posição da rota.</b></p><ul><li>O excesso de rótulos sobrecarrega o RC, principalmente em drones de baixo custo.</li><li>A tela pode ficar lenta ou travar, o que eleva o risco da missão.</li><li>Se precisar deste modo, aumente a redução de waypoints, divida a área em blocos e teste o arquivo no RC antes de decolar.</li></ul>'
+  :'<p><b>Linhas de voo com rótulos somente nas pontas.</b></p><ul><li>Menos rótulos e menos waypoints para o RC processar.</li><li>Menor risco de travamento durante a missão (opção indicada para RC de baixo custo).</li><li>Confira no aplicativo de voo o intervalo de disparo das fotos, para manter a sobreposição planejada.</li></ul>');
+}
+</script>
+
 
 <!-- CONTAINER DE IMPRESSÃO EXCLUSIVO PARA O DOCUMENTO ARO (PDF) -->
 <div id="aroPrintContainer" class="hidden"></div>
@@ -899,6 +964,7 @@ function viewProject(id){
           <div class="exportBox">
             <h4><i class="fa-solid fa-download"></i> Exportação Arquivo de Voo (.KMZ para o RC)</h4>
             <p>Baixe o arquivo pronto para carregar no controle do drone (DJI Pilot 2 / FlightHub):</p>
+            <div style="margin-bottom:10px"><button type="button" class="btn small" onclick="openFlightGuide(${totalWps},${totalEndpoints})"><i class="fa-solid fa-circle-info"></i> Waypoints ou Waylines? Entenda melhor</button></div>
             <div class="exportBtns">
               <button class="exportOption" onclick="downloadMission('${p.id}', 'waylines')">
                 <strong><i class="fa-solid fa-route"></i> Waylines + Pontas (.KMZ)</strong>
@@ -952,6 +1018,7 @@ function viewProject(id){
         <div class="card" style="padding:20px">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
             <h3 style="margin:0;font-size:15px"><i class="fa-solid fa-shield-halved" style="color:var(--blue)"></i> Avaliação de Risco Operacional (ARO)</h3>
+            <button type="button" class="btn small" onclick="openAroGuide()"><i class="fa-solid fa-circle-question"></i> Como preencher a ARO</button>
             <button class="btn small green" onclick="printARO('${p.id}')"><i class="fa-solid fa-print"></i> PDF Acervo</button>
           </div>
 
