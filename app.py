@@ -140,6 +140,12 @@ class AuditLog(db.Model):
     created_at = db.Column(db.String(40), default=now_iso)
 
 
+class AppSetting(db.Model):
+    __tablename__ = 'app_settings'
+    key = db.Column(db.String(60), primary_key=True)
+    value = db.Column(db.Text, nullable=False, default='')
+
+
 def audit(action, entity, entity_id='', details=None):
     db.session.add(AuditLog(user_email=session.get('email', 'system'), action=action, entity=entity,
                             entity_id=str(entity_id or ''), details=details or {}))
@@ -324,6 +330,26 @@ def delete_project(project_id):
     if u.role != 'admin' and row.owner_email != u.email: return jsonify(error='Sem permissão para excluir este projeto.'), 403
     db.session.delete(row); audit('delete', 'project', project_id); db.session.commit()
     return jsonify(ok=True)
+
+@app.get('/api/settings/aro-guide')
+@login_required
+def get_aro_guide():
+    row = db.session.get(AppSetting, 'aro_guide_url')
+    return jsonify(url=row.value if row else '')
+
+@app.put('/api/settings/aro-guide')
+@admin_required
+def set_aro_guide():
+    url = str((request.get_json(silent=True) or {}).get('url', '')).strip()
+    if url and (len(url) > 2000 or not url.lower().startswith(('https://', 'http://'))):
+        return jsonify(error='Informe um link começando com https://'), 400
+    row = db.session.get(AppSetting, 'aro_guide_url')
+    if not row:
+        row = AppSetting(key='aro_guide_url')
+        db.session.add(row)
+    row.value = url
+    audit('update', 'setting', 'aro_guide_url', {'url': url}); db.session.commit()
+    return jsonify(url=url)
 
 @app.get('/api/admin/audit')
 @admin_required
